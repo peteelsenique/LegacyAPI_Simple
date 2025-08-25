@@ -1,0 +1,33 @@
+{
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "supabase",
+    "playwright",
+    "shadcn-ui",
+    "context7"
+  ],
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -c (New-Object Media.SoundPlayer 'C:\\\\Windows\\\\Media\\\\Windows Proximity Connection.wav').PlaySync()"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -c (New-Object Media.SoundPlayer 'C:\\\\Windows\\\\Media\\\\Windows Proximity Notification.wav').PlaySync()"
+          }
+        ]
+      }
+    ]
+  }  
+}
