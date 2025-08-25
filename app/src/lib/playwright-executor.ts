@@ -5,6 +5,8 @@
 
 import { chromium, Browser, Page, BrowserContext } from 'playwright';
 import { playwrightConfig } from './config/playwright-config';
+import { SandboxExecutor } from './script-sandbox';
+import { ScriptExecutionOptions } from '@/types/sandbox';
 
 // Types for execution
 export interface ExecutionRequest {
@@ -63,9 +65,14 @@ class PlaywrightExecutor {
   private availableBrowsers: Browser[] = [];
   private maxBrowsers: number;
   private isInitialized = false;
+  private sandboxExecutor: SandboxExecutor;
 
   private constructor() {
     this.maxBrowsers = playwrightConfig.getMaxBrowsers();
+    this.sandboxExecutor = new SandboxExecutor({
+      memoryLimitMB: 256,
+      timeoutSeconds: 30,
+    });
   }
 
   public static getInstance(): PlaywrightExecutor {
@@ -182,23 +189,38 @@ class PlaywrightExecutor {
       const timeoutMs = playwrightConfig.getTimeoutMs(endpoint.timeoutSeconds);
       page.setDefaultTimeout(timeoutMs);
 
-      // TODO: In Story 1.5, this will execute the actual script in a sandbox
-      // For now, just return a placeholder result
-      const result = {
-        success: true,
-        data: {
-          message: 'PlaywrightExecutor ready - sandbox execution will be implemented in Story 1.5',
-          context: {
-            endpoint: endpoint.name,
-            timeout: endpoint.timeoutSeconds,
-            requestMethod: request.method,
-          },
+      // Prepare execution options for sandbox
+      const executionOptions: ScriptExecutionOptions = {
+        endpoint: {
+          id: endpoint.id,
+          name: endpoint.name,
+          path: endpoint.path,
+          timeoutSeconds: endpoint.timeoutSeconds,
         },
-        executionTime: Date.now() - startTime,
-        consoleLogs,
+        request,
+        page,
+        browser,
       };
 
-      return result;
+      // Execute script in sandbox
+      const sandboxResult = await this.sandboxExecutor.executeWithContext(
+        endpoint.scriptCode,
+        executionOptions
+      );
+
+      // Merge console logs from page and sandbox
+      const allLogs = [...consoleLogs];
+      if (sandboxResult.logs) {
+        allLogs.push(...sandboxResult.logs);
+      }
+
+      return {
+        success: sandboxResult.success,
+        data: sandboxResult.data,
+        error: sandboxResult.error?.message,
+        executionTime: sandboxResult.executionTime,
+        consoleLogs: allLogs,
+      };
 
     } catch (error) {
       return {
@@ -220,6 +242,12 @@ class PlaywrightExecutor {
    * Cleanup all browser instances
    */
   public async cleanup(): Promise<void> {
+    // Clean up sandbox executor
+    if (this.sandboxExecutor) {
+      await this.sandboxExecutor.dispose();
+    }
+    
+    // Clean up browser pool
     for (const browser of this.browserPool) {
       try {
         await browser.close();
