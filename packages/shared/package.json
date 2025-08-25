@@ -1,0 +1,9 @@
+{
+  "name": "@legacyapi/shared",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    "./types": "./src/types/index.ts"
+  }
+}

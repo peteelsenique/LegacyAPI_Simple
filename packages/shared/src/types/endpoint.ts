@@ -1,0 +1,53 @@
+export interface Endpoint {
+  id: string;
+  path: string;
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+  name: string;
+  description?: string;
+  scriptCode: string;
+  timeoutSeconds: number;
+  isActive: boolean;
+  config?: {
+    headers?: Record<string, string>;
+    maxRetries?: number;
+    rateLimit?: {
+      requests: number;
+      windowMs: number;
+    };
+  };
+  lastExecutedAt?: Date | string;
+  executionCount: number;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}
+
+export interface CreateEndpointDto {
+  path: string;
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+  name: string;
+  description?: string;
+  scriptCode: string;
+  timeoutSeconds?: number;
+  isActive?: boolean;
+  config?: Endpoint['config'];
+}
+
+export interface UpdateEndpointDto extends Partial<CreateEndpointDto> {}
+
+export interface ListParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  method?: Endpoint['method'];
+  isActive?: boolean;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
