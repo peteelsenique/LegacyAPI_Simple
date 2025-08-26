@@ -25,6 +25,10 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
 
   // Additional methods specific to endpoints
   async findByPath(path: string, method: string): Promise<Endpoint | null> {
+    return this.findByPathAndMethod(path, method);
+  }
+
+  async findByPathAndMethod(path: string, method: string): Promise<Endpoint | null> {
     try {
       const { data, error } = await this.supabase
         .from(this.tableName)

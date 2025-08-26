@@ -1,13 +1,36 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { BaseRepository } from './base.repository';
-import { 
-  ExecutionLog, 
-  DatabaseExecutionLog, 
-  dbExecutionLogToExecutionLog,
-  ListParams,
-  PaginatedResult
-} from '@/types/api';
 import { DatabaseError } from '@/app/api/_lib/errors';
+
+export interface ExecutionLog {
+  id?: string;
+  endpointId: string;
+  endpointPath?: string;
+  method?: string;
+  status: 'running' | 'success' | 'failed' | 'timeout';
+  requestData?: any;
+  responseData?: any;
+  errorMessage?: string;
+  errorCode?: string;
+  durationMs?: number;
+  consoleLogs?: string[];
+  createdAt?: Date;
+}
+
+export interface DatabaseExecutionLog {
+  id: string;
+  endpoint_id: string;
+  endpoint_path: string;
+  method: string;
+  status: 'running' | 'success' | 'failed' | 'timeout';
+  request_data?: any;
+  response_data?: any;
+  error_message?: string;
+  error_code?: string;
+  duration_ms?: number;
+  console_logs?: string[];
+  created_at: string;
+}
 
 export class ExecutionLogRepository extends BaseRepository<ExecutionLog, DatabaseExecutionLog> {
   constructor(supabase: SupabaseClient) {
@@ -15,171 +38,158 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
   }
 
   protected mapFromDatabase(dbItem: DatabaseExecutionLog): ExecutionLog {
-    return dbExecutionLogToExecutionLog(dbItem);
+    return {
+      id: dbItem.id,
+      endpointId: dbItem.endpoint_id,
+      endpointPath: dbItem.endpoint_path,
+      method: dbItem.method,
+      status: dbItem.status,
+      requestData: dbItem.request_data,
+      responseData: dbItem.response_data,
+      errorMessage: dbItem.error_message,
+      errorCode: dbItem.error_code,
+      durationMs: dbItem.duration_ms,
+      consoleLogs: dbItem.console_logs,
+      createdAt: new Date(dbItem.created_at)
+    };
   }
 
   protected mapToDatabase(item: Partial<ExecutionLog>): Partial<DatabaseExecutionLog> {
-    const db: any = {};
-    
-    if (item.id !== undefined) db.id = item.id;
-    if (item.endpointId !== undefined) db.endpoint_id = item.endpointId;
-    if (item.endpointPath !== undefined) db.endpoint_path = item.endpointPath;
-    if (item.method !== undefined) db.method = item.method;
-    if (item.status !== undefined) db.status = item.status;
-    if (item.requestData !== undefined) db.request_data = item.requestData;
-    if (item.responseData !== undefined) db.response_data = item.responseData;
-    if (item.errorMessage !== undefined) db.error_message = item.errorMessage;
-    if (item.errorCode !== undefined) db.error_code = item.errorCode;
-    if (item.durationMs !== undefined) db.duration_ms = item.durationMs;
-    if (item.consoleLogs !== undefined) db.console_logs = item.consoleLogs;
-    
-    return db;
+    const dbItem: Partial<DatabaseExecutionLog> = {};
+
+    if (item.endpointId !== undefined) dbItem.endpoint_id = item.endpointId;
+    if (item.endpointPath !== undefined) dbItem.endpoint_path = item.endpointPath;
+    if (item.method !== undefined) dbItem.method = item.method;
+    if (item.status !== undefined) dbItem.status = item.status;
+    if (item.requestData !== undefined) dbItem.request_data = item.requestData;
+    if (item.responseData !== undefined) dbItem.response_data = item.responseData;
+    if (item.errorMessage !== undefined) dbItem.error_message = item.errorMessage;
+    if (item.errorCode !== undefined) dbItem.error_code = item.errorCode;
+    if (item.durationMs !== undefined) dbItem.duration_ms = item.durationMs;
+    if (item.consoleLogs !== undefined) dbItem.console_logs = item.consoleLogs;
+
+    return dbItem;
   }
 
-  // Get logs for a specific endpoint
-  async findByEndpoint(endpointId: string, params: ListParams): Promise<PaginatedResult<ExecutionLog>> {
-    const filters = {
-      ...params.filters,
-      endpoint_id: endpointId
-    };
-    
-    return this.findAll({ ...params, filters });
+  async create(log: Omit<ExecutionLog, 'id'>): Promise<ExecutionLog> {
+    try {
+      const dbLog = this.mapToDatabase(log);
+      
+      const { data, error } = await this.supabase
+        .from(this.tableName)
+        .insert(dbLog)
+        .select()
+        .single();
+
+      if (error) {
+        throw new DatabaseError('Failed to create execution log', error);
+      }
+
+      return this.mapFromDatabase(data);
+    } catch (error) {
+      if (error instanceof DatabaseError) throw error;
+      throw new DatabaseError('Unexpected error creating execution log', error);
+    }
   }
 
-  // Get logs by status
-  async findByStatus(
-    status: 'success' | 'failed' | 'timeout', 
-    params: ListParams
-  ): Promise<PaginatedResult<ExecutionLog>> {
-    const filters = {
-      ...params.filters,
-      status
-    };
-    
-    return this.findAll({ ...params, filters });
+  async update(id: string, updates: Partial<ExecutionLog>): Promise<ExecutionLog> {
+    try {
+      const dbUpdates = this.mapToDatabase(updates);
+      
+      const { data, error } = await this.supabase
+        .from(this.tableName)
+        .update(dbUpdates)
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new DatabaseError('Failed to update execution log', error);
+      }
+
+      return this.mapFromDatabase(data);
+    } catch (error) {
+      if (error instanceof DatabaseError) throw error;
+      throw new DatabaseError('Unexpected error updating execution log', error);
+    }
   }
 
-  // Get recent logs
-  async findRecent(limit: number = 10): Promise<ExecutionLog[]> {
+  async findByEndpointId(
+    endpointId: string,
+    limit: number = 100
+  ): Promise<ExecutionLog[]> {
     try {
       const { data, error } = await this.supabase
         .from(this.tableName)
         .select('*')
+        .eq('endpoint_id', endpointId)
         .order('created_at', { ascending: false })
         .limit(limit);
-
-      if (error) {
-        throw new DatabaseError('Failed to fetch recent logs', error);
-      }
-
-      return (data || []).map(item => this.mapFromDatabase(item));
-    } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error fetching recent logs', error);
-    }
-  }
-
-  // Clean up old logs
-  async cleanup(olderThanDays: number): Promise<number> {
-    try {
-      const cutoffDate = new Date();
-      cutoffDate.setDate(cutoffDate.getDate() - olderThanDays);
-      
-      const { data, error } = await this.supabase
-        .from(this.tableName)
-        .delete()
-        .lt('created_at', cutoffDate.toISOString())
-        .select('id');
-
-      if (error) {
-        throw new DatabaseError('Failed to cleanup old logs', error);
-      }
-
-      return data?.length || 0;
-    } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error cleaning up logs', error);
-    }
-  }
-
-  // Override findAll to handle log-specific filters
-  async findAll(params: ListParams): Promise<PaginatedResult<ExecutionLog>> {
-    const { 
-      page = 1, 
-      pageSize = 20, 
-      filters = {}, 
-      sortBy = 'created_at', 
-      sortOrder = 'desc' 
-    } = params;
-
-    try {
-      // Start building the query
-      let query = this.supabase
-        .from(this.tableName)
-        .select('*', { count: 'exact' });
-
-      // Apply filters with proper field mapping
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value !== undefined && value !== null) {
-          // Map camelCase to snake_case for database fields
-          const dbKey = this.mapFieldToDatabase(key);
-          
-          if (key === 'startDate' && typeof value === 'string') {
-            query = query.gte('created_at', value);
-          } else if (key === 'endDate' && typeof value === 'string') {
-            query = query.lte('created_at', value);
-          } else {
-            query = query.eq(dbKey, value);
-          }
-        }
-      });
-
-      // Map sortBy field to database field
-      const dbSortBy = this.mapFieldToDatabase(sortBy);
-      query = query.order(dbSortBy, { ascending: sortOrder === 'asc' });
-
-      // Apply pagination
-      const from = (page - 1) * pageSize;
-      const to = from + pageSize - 1;
-      query = query.range(from, to);
-
-      const { data, error, count } = await query;
 
       if (error) {
         throw new DatabaseError('Failed to fetch execution logs', error);
       }
 
-      const totalItems = count || 0;
-      const totalPages = Math.ceil(totalItems / pageSize);
-
-      return {
-        data: (data || []).map(item => this.mapFromDatabase(item)),
-        pagination: {
-          page,
-          pageSize,
-          totalPages,
-          totalItems
-        }
-      };
+      return (data || []).map(item => this.mapFromDatabase(item));
     } catch (error) {
       if (error instanceof DatabaseError) throw error;
       throw new DatabaseError('Unexpected error fetching execution logs', error);
     }
   }
 
-  private mapFieldToDatabase(field: string): string {
-    const fieldMap: Record<string, string> = {
-      endpointId: 'endpoint_id',
-      endpointPath: 'endpoint_path',
-      requestData: 'request_data',
-      responseData: 'response_data',
-      errorMessage: 'error_message',
-      errorCode: 'error_code',
-      durationMs: 'duration_ms',
-      consoleLogs: 'console_logs',
-      createdAt: 'created_at'
-    };
-    
-    return fieldMap[field] || field;
+  async getStats(endpointId?: string): Promise<{
+    total: number;
+    success: number;
+    failed: number;
+    timeout: number;
+    averageDuration: number;
+  }> {
+    try {
+      let query = this.supabase
+        .from(this.tableName)
+        .select('status, duration_ms');
+
+      if (endpointId) {
+        query = query.eq('endpoint_id', endpointId);
+      }
+
+      const { data, error } = await query;
+
+      if (error) {
+        throw new DatabaseError('Failed to fetch execution stats', error);
+      }
+
+      const stats = {
+        total: 0,
+        success: 0,
+        failed: 0,
+        timeout: 0,
+        averageDuration: 0
+      };
+
+      if (data && data.length > 0) {
+        stats.total = data.length;
+        let totalDuration = 0;
+        let durationCount = 0;
+
+        for (const log of data) {
+          if (log.status === 'success') stats.success++;
+          else if (log.status === 'failed') stats.failed++;
+          else if (log.status === 'timeout') stats.timeout++;
+
+          if (log.duration_ms) {
+            totalDuration += log.duration_ms;
+            durationCount++;
+          }
+        }
+
+        stats.averageDuration = durationCount > 0 ? totalDuration / durationCount : 0;
+      }
+
+      return stats;
+    } catch (error) {
+      if (error instanceof DatabaseError) throw error;
+      throw new DatabaseError('Unexpected error fetching execution stats', error);
+    }
   }
 }

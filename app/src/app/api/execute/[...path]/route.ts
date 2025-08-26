@@ -1,143 +1,122 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler } from '@/app/api/_lib/middleware';
-import { successResponse } from '@/app/api/_lib/responses';
-import { 
-  NotFoundError,
-  BadRequestError,
-  InternalError
-} from '@/app/api/_lib/errors';
-import { EndpointRepository, ExecutionLogRepository } from '@/lib/repositories';
-import { getSupabaseServer } from '@/lib/supabase';
-import { ExecutionRequest, ExecutionResult } from '@/types/api';
+import { ApiError } from '@/app/api/_lib/errors';
+import { EndpointRepository } from '@/lib/repositories/endpoint.repository';
+import { PlaywrightExecutor } from '@/lib/playwright-executor';
+import { createClient } from '@/lib/supabase/client';
+import { RateLimiter } from '@/lib/rate-limiter';
 
-interface RouteParams {
-  params: Promise<{ path: string[] }>;
+const playwrightExecutor = new PlaywrightExecutor();
+const rateLimiter = new RateLimiter(50, 60000); // 50 requests per minute per IP
+
+// Initialize executor on server startup
+if (typeof window === 'undefined') {
+  playwrightExecutor.initialize().catch(console.error);
 }
 
-// Dynamic route handler for executing endpoints
-async function handleExecution(
-  req: NextRequest, 
-  context: RouteParams
-): Promise<any> {
-  const { path: pathSegments } = await context.params;
-  const method = req.method;
-  
-  // Reconstruct the API path
-  const apiPath = `/api/${pathSegments.join('/')}`;
-  
-  // Initialize repositories
-  const supabase = getSupabaseServer();
+async function handleExecute(
+  req: NextRequest,
+  { params }: { params: { path: string[] } }
+): Promise<NextResponse> {
+  // Extract the full path from dynamic segments
+  const fullPath = `/api/${params.path.join('/')}`;
+  const method = req.method as 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+
+  // Create Supabase client
+  const supabase = createClient();
   const endpointRepository = new EndpointRepository(supabase);
-  const logRepository = new ExecutionLogRepository(supabase);
-  
-  // Find the endpoint
-  const endpoint = await endpointRepository.findByPath(apiPath, method);
-  
-  if (!endpoint) {
-    throw NotFoundError(`Endpoint ${method} ${apiPath}`);
+
+  // Look up endpoint by path and method
+  const endpoint = await endpointRepository.findByPathAndMethod(fullPath, method);
+
+  if (!endpoint || !endpoint.isActive) {
+    throw new ApiError(
+      'NOT_FOUND',
+      404,
+      `Endpoint ${method} ${fullPath} not found or inactive`
+    );
   }
+
+  // Extract request parameters with validation
+  const url = new URL(req.url);
+  const queryParams = Object.fromEntries(url.searchParams);
   
-  if (!endpoint.isActive) {
-    throw BadRequestError('Endpoint is not active');
-  }
-  
-  // Prepare execution request
-  const executionRequest: ExecutionRequest = {
-    params: Object.fromEntries(req.nextUrl.searchParams),
-    headers: Object.fromEntries(req.headers.entries())
-  };
-  
-  // Get body if present
-  if (method !== 'GET' && method !== 'HEAD') {
+  let bodyParams = {};
+  if (method !== 'GET' && method !== 'DELETE') {
     try {
-      executionRequest.body = await req.json();
-    } catch {
-      // Body might not be JSON or might be empty
-      executionRequest.body = null;
+      const contentType = req.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const body = await req.json();
+        // Limit body size to prevent DoS
+        const bodyString = JSON.stringify(body);
+        if (bodyString.length > 1024 * 1024) { // 1MB limit
+          throw new ApiError(
+            'PAYLOAD_TOO_LARGE',
+            413,
+            'Request body too large (max 1MB)'
+          );
+        }
+        bodyParams = body;
+      }
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      // Body might not be JSON, that's okay
     }
   }
-  
-  // Start execution timer
-  const startTime = Date.now();
-  let executionResult: ExecutionResult;
-  
-  try {
-    // TODO: In a future story, this will execute the script through the sandbox
-    // For now, we'll return a mock response
-    executionResult = {
+
+  // Get client IP
+  const ip = req.headers.get('x-forwarded-for') || 
+             req.headers.get('x-real-ip') || 
+             'unknown';
+
+  // Apply rate limiting
+  rateLimiter.check(ip);
+
+  // Prepare execution request
+  const executionRequest = {
+    method,
+    url: req.url,
+    params: { ...queryParams, ...bodyParams },
+    headers: Object.fromEntries(req.headers.entries()),
+    body: bodyParams,
+    ip
+  };
+
+  // Execute the script
+  const result = await playwrightExecutor.execute(endpoint, executionRequest);
+
+  // Handle file downloads
+  if (result.file) {
+    return new NextResponse(result.file.buffer, {
+      headers: {
+        'Content-Type': result.file.mimeType || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${result.file.filename}"`,
+        'Content-Length': result.file.buffer.length.toString()
+      }
+    });
+  }
+
+  // Return JSON response
+  if (result.success) {
+    return NextResponse.json({
       success: true,
-      data: {
-        message: 'Script execution not yet implemented',
-        endpoint: {
-          id: endpoint.id,
-          path: endpoint.path,
-          method: endpoint.method,
-          name: endpoint.name
-        },
-        request: executionRequest
-      },
-      consoleLogs: ['Mock execution completed'],
-      durationMs: Date.now() - startTime
-    };
-  } catch (error) {
-    executionResult = {
+      data: result.data,
+      executionTime: result.executionTime
+    });
+  } else {
+    return NextResponse.json({
       success: false,
       error: {
-        message: error instanceof Error ? error.message : 'Script execution failed',
-        code: 'EXECUTION_ERROR'
-      },
-      consoleLogs: [],
-      durationMs: Date.now() - startTime
-    };
-  }
-  
-  // Log the execution
-  try {
-    await logRepository.create({
-      endpointId: endpoint.id,
-      endpointPath: endpoint.path,
-      method: endpoint.method,
-      status: executionResult.success ? 'success' : 'failed',
-      requestData: executionRequest,
-      responseData: executionResult.data,
-      errorMessage: executionResult.error?.message,
-      errorCode: executionResult.error?.code,
-      durationMs: executionResult.durationMs,
-      consoleLogs: executionResult.consoleLogs
-    });
-    
-    // Update execution stats
-    await endpointRepository.updateExecutionStats(endpoint.id);
-  } catch (logError) {
-    // Log error but don't fail the request
-    console.error('Failed to log execution:', logError);
-  }
-  
-  // Return the result
-  if (executionResult.success) {
-    return successResponse(executionResult.data);
-  } else {
-    throw InternalError(executionResult.error?.message || 'Script execution failed');
+        code: result.error?.code || 'EXECUTION_ERROR',
+        message: result.error?.message || 'Script execution failed',
+        details: result.error?.details
+      }
+    }, { status: result.error?.statusCode || 500 });
   }
 }
 
-// Export handlers for all HTTP methods
-export const GET = withErrorHandler((req: NextRequest, context: RouteParams) => 
-  handleExecution(req, context)
-);
-
-export const POST = withErrorHandler((req: NextRequest, context: RouteParams) => 
-  handleExecution(req, context)
-);
-
-export const PUT = withErrorHandler((req: NextRequest, context: RouteParams) => 
-  handleExecution(req, context)
-);
-
-export const DELETE = withErrorHandler((req: NextRequest, context: RouteParams) => 
-  handleExecution(req, context)
-);
-
-export const PATCH = withErrorHandler((req: NextRequest, context: RouteParams) => 
-  handleExecution(req, context)
-);
+export const GET = withErrorHandler(handleExecute);
+export const POST = withErrorHandler(handleExecute);
+export const PUT = withErrorHandler(handleExecute);
+export const DELETE = withErrorHandler(handleExecute);
+export const PATCH = withErrorHandler(handleExecute);
