@@ -1,3 +1,16 @@
+export interface TestExample {
+  id: string;
+  name: string;
+  description?: string;
+  testData: {
+    params?: Record<string, any>;
+    body?: any;
+    headers?: Record<string, string>;
+  };
+  expectedStatus?: number;
+  createdAt: Date | string;
+}
+
 export interface Endpoint {
   id: string;
   path: string;
@@ -15,6 +28,7 @@ export interface Endpoint {
       windowMs: number;
     };
   };
+  testExamples?: TestExample[];
   lastExecutedAt?: Date | string;
   executionCount: number;
   createdAt: Date | string;
@@ -50,4 +64,25 @@ export interface PaginatedResponse<T> {
     total: number;
     totalPages: number;
   };
+}
+
+export interface TestEndpointRequest {
+  scriptCode: string;
+  timeoutSeconds: number;
+  testData: {
+    params?: Record<string, any>;
+    body?: any;
+    headers?: Record<string, string>;
+  };
+}
+
+export interface TestResult {
+  status: 'success' | 'failed' | 'timeout';
+  responseData?: any;
+  errorMessage?: string;
+  errorCode?: string;
+  durationMs: number;
+  consoleLogs?: string[];
+  httpStatus?: number;
+  headers?: Record<string, string>;
 }

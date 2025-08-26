@@ -32,11 +32,11 @@ import {
 
 import MonacoEditor from '@/components/features/editor/MonacoEditor';
 import ScriptTemplateSelector from '@/components/features/editor/ScriptTemplateSelector';
-import TestExecutionPanel from '@/components/features/editor/TestExecutionPanel';
+import TestPanel from '@/components/features/endpoints/TestPanel';
 import useUnsavedChanges from '@/hooks/useUnsavedChanges';
 import { endpointService } from '@/services/endpoint.service';
 import { validationService } from '@/services/validation.service';
-import type { Endpoint } from '@legacyapi/shared';
+import type { Endpoint, TestResult, TestExample, TestEndpointRequest } from '@legacyapi/shared';
 
 const endpointSchema = z.object({
   path: z
@@ -72,6 +72,7 @@ const EndpointForm: FC<EndpointFormProps> = ({ mode, initialData }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [scriptErrors, setScriptErrors] = useState<string[]>([]);
   const [isTestPanelOpen, setIsTestPanelOpen] = useState(false);
+  const [testExamples, setTestExamples] = useState<TestExample[]>(initialData?.testExamples || []);
 
   const form = useForm<EndpointFormData>({
     resolver: zodResolver(endpointSchema),
@@ -130,7 +131,12 @@ const EndpointForm: FC<EndpointFormProps> = ({ mode, initialData }) => {
     try {
       let endpoint;
       if (mode === 'create') {
-        endpoint = await endpointService.create(data);
+        // Include test examples for new endpoints
+        const createData = {
+          ...data,
+          testExamples: testExamples.length > 0 ? testExamples : undefined,
+        };
+        endpoint = await endpointService.create(createData);
         toast.success('Endpoint created successfully');
         setIsDirty(false);
         router.push(`/endpoints/${endpoint.id}`);
@@ -161,6 +167,41 @@ const EndpointForm: FC<EndpointFormProps> = ({ mode, initialData }) => {
     }
     form.setValue('scriptCode', template, { shouldDirty: true });
     validateScript(template);
+  };
+
+  const handleTestExecute = async (request: TestEndpointRequest): Promise<TestResult> => {
+    try {
+      const result = await endpointService.testEndpoint(request);
+      return result;
+    } catch (error) {
+      return {
+        status: 'failed',
+        errorMessage: error instanceof Error ? error.message : 'Test execution failed',
+        durationMs: 0,
+        consoleLogs: [],
+      };
+    }
+  };
+
+  const handleSaveTestExample = async (example: TestExample): Promise<void> => {
+    if (mode === 'edit' && initialData?.id) {
+      try {
+        const updatedEndpoint = await endpointService.saveTestExample(initialData.id, example);
+        setTestExamples(updatedEndpoint.testExamples || []);
+        toast.success('Test example saved successfully');
+      } catch (error) {
+        toast.error('Failed to save test example');
+        throw error;
+      }
+    } else {
+      // For new endpoints, store locally until saved
+      if (testExamples.length >= 5) {
+        toast.error('Maximum of 5 test examples allowed');
+        throw new Error('Maximum examples reached');
+      }
+      setTestExamples([...testExamples, example]);
+      toast.success('Test example saved (will be persisted when endpoint is created)');
+    }
   };
 
   return (
@@ -367,10 +408,13 @@ const EndpointForm: FC<EndpointFormProps> = ({ mode, initialData }) => {
       </Form>
 
       {isTestPanelOpen && (
-        <TestExecutionPanel
+        <TestPanel
           scriptCode={form.watch('scriptCode')}
-          endpointPath={form.watch('path')}
-          method={form.watch('method')}
+          timeoutSeconds={form.watch('timeoutSeconds')}
+          endpointId={initialData?.id}
+          testExamples={testExamples}
+          onSaveExample={handleSaveTestExample}
+          onTestExecute={handleTestExecute}
         />
       )}
     </div>

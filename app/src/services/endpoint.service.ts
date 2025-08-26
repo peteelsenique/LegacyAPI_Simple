@@ -5,6 +5,9 @@ import {
   UpdateEndpointDto,
   ListParams,
   PaginatedResponse,
+  TestEndpointRequest,
+  TestResult,
+  TestExample,
 } from '@legacyapi/shared/types';
 
 export class EndpointService {
@@ -49,6 +52,31 @@ export class EndpointService {
     return apiClient.patch('/endpoints/bulk', { ids, updates });
   }
   
+  async testEndpoint(data: TestEndpointRequest): Promise<TestResult> {
+    return apiClient.post<TestResult>('/endpoints/test', data);
+  }
+  
+  async saveTestExample(endpointId: string, example: TestExample): Promise<Endpoint> {
+    const endpoint = await this.get(endpointId);
+    const testExamples = endpoint.testExamples || [];
+    
+    if (testExamples.length >= 5) {
+      throw new Error('Maximum of 5 test examples allowed per endpoint');
+    }
+    
+    testExamples.push(example);
+    
+    return this.update(endpointId, { testExamples } as UpdateEndpointDto);
+  }
+  
+  async deleteTestExample(endpointId: string, exampleId: string): Promise<Endpoint> {
+    const endpoint = await this.get(endpointId);
+    const testExamples = (endpoint.testExamples || []).filter(e => e.id !== exampleId);
+    
+    return this.update(endpointId, { testExamples } as UpdateEndpointDto);
+  }
+  
+  // Keeping old method for backward compatibility
   async testExecute(script: string, testData: any): Promise<any> {
     return apiClient.post('/endpoints/test', { script, testData });
   }
