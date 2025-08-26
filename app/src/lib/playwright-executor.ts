@@ -9,10 +9,12 @@ import path from 'path';
 export interface ExecutionRequest {
   method: string;
   url: string;
-  params: Record<string, any>;
+  params: Record<string, unknown>;
   headers: Record<string, string>;
-  body: any;
+  body: unknown;
   ip: string;
+  query?: Record<string, unknown>;
+  path?: Record<string, string | string[]>;
 }
 
 export interface ExecutionResult {

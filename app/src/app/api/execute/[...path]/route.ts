@@ -5,6 +5,8 @@ import { EndpointRepository } from '@/lib/repositories/endpoint.repository';
 import { PlaywrightExecutor } from '@/lib/playwright-executor';
 import { createClient } from '@/lib/supabase/client';
 import { RateLimiter } from '@/lib/rate-limiter';
+import { extractParams } from '@/lib/utils/parameter-extractor';
+import { validateParameterSize } from '@/app/api/_lib/validation/parameter-schemas';
 
 const playwrightExecutor = new PlaywrightExecutor();
 const rateLimiter = new RateLimiter(50, 60000); // 50 requests per minute per IP
@@ -37,31 +39,18 @@ async function handleExecute(
     );
   }
 
-  // Extract request parameters with validation
-  const url = new URL(req.url);
-  const queryParams = Object.fromEntries(url.searchParams);
+  // Extract all parameters using the new utility
+  const extractedParams = await extractParams(req, params.path);
   
-  let bodyParams = {};
-  if (method !== 'GET' && method !== 'DELETE') {
-    try {
-      const contentType = req.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const body = await req.json();
-        // Limit body size to prevent DoS
-        const bodyString = JSON.stringify(body);
-        if (bodyString.length > 1024 * 1024) { // 1MB limit
-          throw new ApiError(
-            'PAYLOAD_TOO_LARGE',
-            413,
-            'Request body too large (max 1MB)'
-          );
-        }
-        bodyParams = body;
-      }
-    } catch (e) {
-      if (e instanceof ApiError) throw e;
-      // Body might not be JSON, that's okay
-    }
+  // Validate parameter sizes to prevent DoS
+  try {
+    validateParameterSize(extractedParams.combined);
+  } catch (error) {
+    throw new ApiError(
+      'PAYLOAD_TOO_LARGE',
+      413,
+      error instanceof Error ? error.message : 'Request parameters too large'
+    );
   }
 
   // Get client IP
@@ -72,13 +61,15 @@ async function handleExecute(
   // Apply rate limiting
   rateLimiter.check(ip);
 
-  // Prepare execution request
+  // Prepare execution request with extracted parameters
   const executionRequest = {
     method,
     url: req.url,
-    params: { ...queryParams, ...bodyParams },
-    headers: Object.fromEntries(req.headers.entries()),
-    body: bodyParams,
+    params: extractedParams.combined,
+    headers: extractedParams.headers,
+    body: extractedParams.body,
+    query: extractedParams.query,
+    path: extractedParams.path,
     ip
   };
 
