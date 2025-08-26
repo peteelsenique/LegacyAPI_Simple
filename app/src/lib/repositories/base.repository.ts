@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { ListParams, PaginatedResult } from '@/types/api';
-import { DatabaseError } from '@/app/api/_lib/errors';
+import { DatabaseError, ApiError } from '@/app/api/_lib/errors';
 
 export abstract class BaseRepository<T, DBT = any> {
   constructor(
@@ -41,7 +41,7 @@ export abstract class BaseRepository<T, DBT = any> {
       const { data, error, count } = await query;
 
       if (error) {
-        throw new DatabaseError(`Failed to fetch ${this.tableName}`, error);
+        throw DatabaseError(`Failed to fetch ${this.tableName}`, error);
       }
 
       const totalItems = count || 0;
@@ -57,8 +57,8 @@ export abstract class BaseRepository<T, DBT = any> {
         }
       };
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError(`Unexpected error fetching ${this.tableName}`, error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError(`Unexpected error fetching ${this.tableName}`, error);
     }
   }
 
@@ -75,13 +75,13 @@ export abstract class BaseRepository<T, DBT = any> {
           // No rows returned
           return null;
         }
-        throw new DatabaseError(`Failed to fetch ${this.tableName} by id`, error);
+        throw DatabaseError(`Failed to fetch ${this.tableName} by id`, error);
       }
 
       return data ? this.mapFromDatabase(data) : null;
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError(`Unexpected error fetching ${this.tableName} by id`, error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError(`Unexpected error fetching ${this.tableName} by id`, error);
     }
   }
 
@@ -95,13 +95,13 @@ export abstract class BaseRepository<T, DBT = any> {
         .single();
 
       if (error) {
-        throw new DatabaseError(`Failed to create ${this.tableName}`, error);
+        throw DatabaseError(`Failed to create ${this.tableName}`, error);
       }
 
       return this.mapFromDatabase(created);
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError(`Unexpected error creating ${this.tableName}`, error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError(`Unexpected error creating ${this.tableName}`, error);
     }
   }
 
@@ -116,13 +116,13 @@ export abstract class BaseRepository<T, DBT = any> {
         .single();
 
       if (error) {
-        throw new DatabaseError(`Failed to update ${this.tableName}`, error);
+        throw DatabaseError(`Failed to update ${this.tableName}`, error);
       }
 
       return this.mapFromDatabase(updated);
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError(`Unexpected error updating ${this.tableName}`, error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError(`Unexpected error updating ${this.tableName}`, error);
     }
   }
 
@@ -134,11 +134,11 @@ export abstract class BaseRepository<T, DBT = any> {
         .eq('id', id);
 
       if (error) {
-        throw new DatabaseError(`Failed to delete ${this.tableName}`, error);
+        throw DatabaseError(`Failed to delete ${this.tableName}`, error);
       }
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError(`Unexpected error deleting ${this.tableName}`, error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError(`Unexpected error deleting ${this.tableName}`, error);
     }
   }
 

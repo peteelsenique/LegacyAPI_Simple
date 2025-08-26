@@ -1,5 +1,5 @@
 class ApiClient {
-  private baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002/api';
+  private baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
   
   private async request<T>(
     path: string, 

@@ -1,10 +1,15 @@
-import { Browser, chromium, Page, BrowserContext } from 'playwright';
+import { Browser, chromium, Page, BrowserContext, Download } from 'playwright';
 import { Endpoint } from '@/types/api';
 import { ApiError } from '@/app/api/_lib/errors';
 import { createClient } from '@/lib/supabase/client';
 import { ExecutionLogRepository } from '@/lib/repositories/execution-log.repository';
 import { Worker } from 'worker_threads';
 import path from 'path';
+import { FileDownloadResult, DownloadProgress } from '@/packages/shared/src/types/download.types';
+import { createFileDownloadResult } from '@/lib/utils/file-download';
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import { TempFileService } from '@/lib/services/temp-file.service';
 
 export interface ExecutionRequest {
   method: string;
@@ -46,6 +51,8 @@ interface ExecutionSession {
   endpointId: string;
   context?: BrowserContext;
   page?: Page;
+  downloadProgress?: DownloadProgress;
+  tempFiles?: string[];
 }
 
 export class PlaywrightExecutor {
@@ -57,6 +64,7 @@ export class PlaywrightExecutor {
   private idleTimeout = 30000; // 30 seconds
   private initialized = false;
   private cleanupInterval?: NodeJS.Timeout;
+  private tempFileService = TempFileService.getInstance();
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
@@ -81,6 +89,11 @@ export class PlaywrightExecutor {
 
     // Close all active sessions first
     for (const session of this.activeSessions.values()) {
+      // Cleanup temp files for active sessions
+      if (session.id) {
+        await this.tempFileService.cleanupExecution(session.id).catch(console.error);
+      }
+      
       if (session.page) {
         await session.page.close().catch(console.error);
       }
@@ -95,6 +108,10 @@ export class PlaywrightExecutor {
       await browserInfo.browser.close().catch(console.error);
     }
     this.browserPool = [];
+    
+    // Shutdown temp file service
+    await this.tempFileService.shutdown().catch(console.error);
+    
     this.initialized = false;
   }
 
@@ -222,7 +239,50 @@ export class PlaywrightExecutor {
         consoleLogs.push(`[${msg.type()}] ${msg.text()}`);
       });
 
-      // Build context object
+      // Track downloads
+      const downloads: Download[] = [];
+      session.tempFiles = [];
+      session.downloadProgress = {
+        bytesDownloaded: 0,
+        state: 'pending'
+      };
+
+      page.on('download', async (download: Download) => {
+        downloads.push(download);
+        session.downloadProgress = {
+          bytesDownloaded: 0,
+          state: 'downloading'
+        };
+
+        try {
+          // Save to temp directory managed by service
+          const tempDir = await this.tempFileService.createTempDir(sessionId);
+          const tempPath = path.join(tempDir, download.suggestedFilename());
+          session.tempFiles?.push(tempPath);
+          
+          await download.saveAs(tempPath);
+          
+          // Register with temp file service
+          await this.tempFileService.registerTempFile(tempPath, sessionId);
+          
+          const stats = await fs.stat(tempPath);
+          session.downloadProgress = {
+            bytesDownloaded: stats.size,
+            totalBytes: stats.size,
+            percentage: 100,
+            state: 'completed'
+          };
+        } catch (error) {
+          session.downloadProgress = {
+            bytesDownloaded: 0,
+            state: 'failed',
+            error: error instanceof Error ? error.message : 'Download failed'
+          };
+          throw error;
+        }
+      });
+
+      // Build context object with enhanced download support
       const executionContext = {
         request: {
           method: request.method,
@@ -235,10 +295,67 @@ export class PlaywrightExecutor {
         browser: browserInfo.browser,
         page,
         utils: {
-          download: async (url: string): Promise<Buffer> => {
-            const response = await page.goto(url);
-            if (!response) throw new Error('Failed to navigate to download URL');
-            return await response.body();
+          download: async (url: string, options?: { waitForDownload?: boolean }): Promise<FileDownloadResult | null> => {
+            // Navigate and trigger download
+            const response = await page.goto(url, { waitUntil: 'networkidle' });
+            
+            if (options?.waitForDownload && downloads.length > 0) {
+              // Wait for the most recent download to complete
+              const download = downloads[downloads.length - 1];
+              const tempPath = await download.path();
+              
+              if (tempPath) {
+                const buffer = await fs.readFile(tempPath);
+                const filename = download.suggestedFilename();
+                
+                const { result, error } = createFileDownloadResult(
+                  buffer,
+                  filename,
+                  undefined,
+                  { maxSizeBytes: 4.5 * 1024 * 1024 } // Vercel limit
+                );
+                
+                if (error) {
+                  throw new Error(error);
+                }
+                
+                return result || null;
+              }
+            } else if (response) {
+              // Direct response download
+              const buffer = await response.body();
+              const contentType = response.headers()['content-type'];
+              const contentDisposition = response.headers()['content-disposition'];
+              
+              let filename = 'download';
+              if (contentDisposition) {
+                const match = /filename="?(.+?)"?(?:;|$)/.exec(contentDisposition);
+                if (match) filename = match[1];
+              } else {
+                filename = path.basename(new URL(url).pathname) || 'download';
+              }
+              
+              const { result, error } = createFileDownloadResult(
+                buffer,
+                filename,
+                contentType,
+                { maxSizeBytes: 4.5 * 1024 * 1024 }
+              );
+              
+              if (error) {
+                throw new Error(error);
+              }
+              
+              return result || null;
+            }
+            
+            return null;
+          },
+          getDownloadProgress: (): DownloadProgress => {
+            return session.downloadProgress || { 
+              bytesDownloaded: 0, 
+              state: 'pending' 
+            };
           },
           sleep: (ms: number): Promise<void> => {
             return new Promise(resolve => setTimeout(resolve, ms));
@@ -261,43 +378,69 @@ export class PlaywrightExecutor {
       const supabase = createClient();
       const logRepository = new ExecutionLogRepository(supabase);
       
+      // Don't create log with 'running' status as database doesn't support it
+      // We'll create it after execution completes
+
+      // Execute script - if it uses download helpers, run in main thread
+      let result: any;
+      const usesHelpers = endpoint.scriptCode.includes('download') || 
+                         endpoint.scriptCode.includes('getDownloadProgress') ||
+                         endpoint.scriptCode.includes('sleep');
+      
+      if (usesHelpers) {
+        // Execute in main thread since we need access to helper functions
+        try {
+          const scriptFunction = new Function('context', endpoint.scriptCode);
+          result = await Promise.race([
+            scriptFunction(executionContext),
+            new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('SCRIPT_TIMEOUT')), endpoint.timeoutSeconds * 1000)
+            )
+          ]);
+        } catch (error: any) {
+          if (error.message === 'SCRIPT_TIMEOUT') {
+            throw new ApiError(
+              'SCRIPT_TIMEOUT',
+              504,
+              `Script execution timed out after ${endpoint.timeoutSeconds} seconds`
+            );
+          }
+          throw error;
+        }
+      } else {
+        // Execute in worker for better isolation
+        try {
+          result = await this.executeInWorker(
+            endpoint.scriptCode,
+            executionContext,
+            endpoint.timeoutSeconds * 1000,
+            consoleLogs
+          );
+        } catch (workerError: any) {
+          if (workerError.code === 'TIMEOUT') {
+            throw new ApiError(
+              'SCRIPT_TIMEOUT',
+              504,
+              `Script execution timed out after ${endpoint.timeoutSeconds} seconds`
+            );
+          }
+          throw workerError;
+        }
+      }
+
+      // Create execution log with success
+      const duration = Date.now() - startTime;
       executionLog = await logRepository.create({
         endpointId: endpoint.id,
         endpointPath: endpoint.path,
         method: request.method,
-        status: 'running',
+        status: 'success',
         requestData: {
           method: request.method,
           params: request.params,
           headers: request.headers,
           ip: request.ip
-        }
-      });
-
-      // Execute script in sandboxed worker
-      let result: any;
-      try {
-        result = await this.executeInWorker(
-          endpoint.scriptCode,
-          executionContext,
-          endpoint.timeoutSeconds * 1000,
-          consoleLogs
-        );
-      } catch (workerError: any) {
-        if (workerError.code === 'TIMEOUT') {
-          throw new ApiError(
-            'SCRIPT_TIMEOUT',
-            504,
-            `Script execution timed out after ${endpoint.timeoutSeconds} seconds`
-          );
-        }
-        throw workerError;
-      }
-
-      // Update execution log with success
-      const duration = Date.now() - startTime;
-      await logRepository.update(executionLog.id, {
-        status: 'success',
+        },
         responseData: {
           statusCode: 200,
           data: result
@@ -309,6 +452,16 @@ export class PlaywrightExecutor {
       // Update endpoint execution stats
       await this.updateEndpointStats(endpoint.id);
 
+      // Check if result contains a file download
+      if (result && result.file) {
+        return {
+          success: true,
+          file: result.file,
+          data: result.data,
+          executionTime: duration
+        };
+      }
+
       return {
         success: true,
         data: result,
@@ -318,18 +471,25 @@ export class PlaywrightExecutor {
     } catch (error: any) {
       const duration = Date.now() - startTime;
 
-      // Update execution log with error
-      if (executionLog) {
-        const supabase = createClient();
-        const logRepository = new ExecutionLogRepository(supabase);
-        await logRepository.update(executionLog.id, {
-          status: error.code === 'SCRIPT_TIMEOUT' ? 'timeout' : 'failed',
-          errorMessage: error.message,
-          errorCode: error.code,
-          durationMs: duration,
-          consoleLogs
-        }).catch(console.error);
-      }
+      // Create execution log with error
+      const supabase = createClient();
+      const logRepository = new ExecutionLogRepository(supabase);
+      await logRepository.create({
+        endpointId: endpoint.id,
+        endpointPath: endpoint.path,
+        method: request.method,
+        status: error.code === 'SCRIPT_TIMEOUT' ? 'timeout' : 'failed',
+        requestData: {
+          method: request.method,
+          params: request.params,
+          headers: request.headers,
+          ip: request.ip
+        },
+        errorMessage: error.message,
+        errorCode: error.code,
+        durationMs: duration,
+        consoleLogs
+      }).catch(console.error);
 
       // Format error response
       if (error instanceof ApiError) {
@@ -357,6 +517,11 @@ export class PlaywrightExecutor {
       };
 
     } finally {
+      // Cleanup temp files using service
+      if (sessionId) {
+        await this.tempFileService.cleanupExecution(sessionId).catch(console.error);
+      }
+
       // Cleanup resources
       if (page) {
         await page.close().catch(console.error);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler } from '@/app/api/_lib/middleware';
-import { ApiError } from '@/app/api/_lib/errors';
+import { ApiError, ErrorCodes } from '@/app/api/_lib/errors';
 import { EndpointRepository } from '@/lib/repositories/endpoint.repository';
 import { PlaywrightExecutor } from '@/lib/playwright-executor';
 import { createClient } from '@/lib/supabase/client';
@@ -78,11 +78,55 @@ async function handleExecute(
 
   // Handle file downloads
   if (result.file) {
+    const fileSize = result.file.buffer.length;
+    
+    // Stream large files (over 10MB)
+    if (fileSize > 10 * 1024 * 1024) {
+      const stream = new ReadableStream({
+        start(controller) {
+          const chunkSize = 1024 * 1024; // 1MB chunks
+          let offset = 0;
+          
+          function pushChunk() {
+            if (offset >= fileSize) {
+              controller.close();
+              return;
+            }
+            
+            const chunk = result.file!.buffer.subarray(offset, offset + chunkSize);
+            controller.enqueue(chunk);
+            offset += chunkSize;
+            
+            // Use setTimeout to avoid blocking
+            setTimeout(pushChunk, 0);
+          }
+          
+          pushChunk();
+        },
+        cancel() {
+          // Cleanup if stream is cancelled
+          console.log('Stream cancelled');
+        }
+      });
+      
+      return new NextResponse(stream, {
+        headers: {
+          'Content-Type': result.file.mimeType || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${result.file.filename}"`,
+          'Content-Length': fileSize.toString(),
+          'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+          'Transfer-Encoding': 'chunked'
+        }
+      });
+    }
+    
+    // For smaller files, send directly
     return new NextResponse(result.file.buffer, {
       headers: {
         'Content-Type': result.file.mimeType || 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${result.file.filename}"`,
-        'Content-Length': result.file.buffer.length.toString()
+        'Content-Length': fileSize.toString(),
+        'Cache-Control': 'private, no-cache, no-store, must-revalidate'
       }
     });
   }

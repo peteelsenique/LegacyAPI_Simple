@@ -8,7 +8,7 @@ import {
   ListParams,
   PaginatedResult
 } from '@/types/api';
-import { DatabaseError } from '@/app/api/_lib/errors';
+import { DatabaseError, ApiError } from '@/app/api/_lib/errors';
 
 export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoint> {
   constructor(supabase: SupabaseClient) {
@@ -42,13 +42,13 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
           // No rows returned
           return null;
         }
-        throw new DatabaseError('Failed to fetch endpoint by path and method', error);
+        throw DatabaseError('Failed to fetch endpoint by path and method', error);
       }
 
       return data ? this.mapFromDatabase(data) : null;
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error fetching endpoint by path', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error fetching endpoint by path', error);
     }
   }
 
@@ -78,11 +78,11 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
           .eq('id', id);
 
         if (updateError) {
-          throw new DatabaseError('Failed to update execution stats', updateError);
+          throw DatabaseError('Failed to update execution stats', updateError);
         }
       }
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
+      if (error instanceof ApiError) throw error;
       // Non-critical error, log but don't throw
       console.error('Failed to update execution stats:', error);
     }
@@ -90,6 +90,26 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
 
   async toggleActive(id: string, isActive: boolean): Promise<Endpoint> {
     return this.update(id, { isActive });
+  }
+
+  async bulkUpdate(ids: string[], updates: Partial<Endpoint>): Promise<number> {
+    try {
+      const dbUpdates = this.mapToDatabase(updates);
+      const { data, error } = await this.supabase
+        .from(this.tableName)
+        .update(dbUpdates)
+        .in('id', ids)
+        .select();
+
+      if (error) {
+        throw DatabaseError('Failed to bulk update endpoints', error);
+      }
+
+      return data?.length || 0;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error during bulk update', error);
+    }
   }
 
   // Override findAll to handle endpoint-specific filters
@@ -134,7 +154,7 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
       const { data, error, count } = await query;
 
       if (error) {
-        throw new DatabaseError('Failed to fetch endpoints', error);
+        throw DatabaseError('Failed to fetch endpoints', error);
       }
 
       const totalItems = count || 0;
@@ -150,8 +170,8 @@ export class EndpointRepository extends BaseRepository<Endpoint, DatabaseEndpoin
         }
       };
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error fetching endpoints', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error fetching endpoints', error);
     }
   }
 

@@ -40,7 +40,7 @@ export interface Database {
           endpoint_id: string;
           endpoint_path: string;
           method: string;
-          status: 'success' | 'failed' | 'timeout';
+          status: 'running' | 'success' | 'failed' | 'timeout';
           request_data: {
             params?: Record<string, any>;
             body?: any;

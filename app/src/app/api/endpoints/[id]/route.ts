@@ -53,7 +53,7 @@ export const PUT = withErrorHandler(async (req: NextRequest, context: RouteParam
   // Check if endpoint exists
   const existing = await repository.findById(id);
   if (!existing) {
-    throw new NotFoundError('Endpoint');
+    throw NotFoundError('Endpoint');
   }
   
   // If path or method is being changed, check for conflicts
@@ -101,7 +101,7 @@ export const DELETE = withErrorHandler(async (req: NextRequest, context: RoutePa
   // Check if endpoint exists
   const existing = await repository.findById(id);
   if (!existing) {
-    throw new NotFoundError('Endpoint');
+    throw NotFoundError('Endpoint');
   }
   
   // Soft delete the endpoint (set isActive to false)

@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { BaseRepository } from './base.repository';
-import { DatabaseError } from '@/app/api/_lib/errors';
+import { DatabaseError, ApiError } from '@/app/api/_lib/errors';
 
 export interface ExecutionLog {
   id?: string;
@@ -82,13 +82,13 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
         .single();
 
       if (error) {
-        throw new DatabaseError('Failed to create execution log', error);
+        throw DatabaseError('Failed to create execution log', error);
       }
 
       return this.mapFromDatabase(data);
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error creating execution log', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error creating execution log', error);
     }
   }
 
@@ -104,13 +104,13 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
         .single();
 
       if (error) {
-        throw new DatabaseError('Failed to update execution log', error);
+        throw DatabaseError('Failed to update execution log', error);
       }
 
       return this.mapFromDatabase(data);
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error updating execution log', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error updating execution log', error);
     }
   }
 
@@ -127,13 +127,13 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
         .limit(limit);
 
       if (error) {
-        throw new DatabaseError('Failed to fetch execution logs', error);
+        throw DatabaseError('Failed to fetch execution logs', error);
       }
 
       return (data || []).map(item => this.mapFromDatabase(item));
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error fetching execution logs', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error fetching execution logs', error);
     }
   }
 
@@ -156,7 +156,7 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
       const { data, error } = await query;
 
       if (error) {
-        throw new DatabaseError('Failed to fetch execution stats', error);
+        throw DatabaseError('Failed to fetch execution stats', error);
       }
 
       const stats = {
@@ -188,8 +188,8 @@ export class ExecutionLogRepository extends BaseRepository<ExecutionLog, Databas
 
       return stats;
     } catch (error) {
-      if (error instanceof DatabaseError) throw error;
-      throw new DatabaseError('Unexpected error fetching execution stats', error);
+      if (error instanceof ApiError) throw error;
+      throw DatabaseError('Unexpected error fetching execution stats', error);
     }
   }
 }
