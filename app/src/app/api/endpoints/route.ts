@@ -17,6 +17,7 @@ import {
 } from '@/app/api/_lib/validation';
 import { EndpointRepository } from '@/lib/repositories';
 import { getSupabaseServer } from '@/lib/supabase';
+import { validationService } from '@/services/validation.service';
 
 // GET /api/endpoints - List all endpoints with pagination
 export const GET = withErrorHandler(async (req: NextRequest) => {
@@ -66,6 +67,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     throw BadRequestError(
       `Endpoint with path ${data.path} and method ${data.method} already exists`
     );
+  }
+  
+  // Validate JavaScript syntax
+  const syntaxErrors = await validationService.validateJavaScript(data.scriptCode);
+  const realErrors = syntaxErrors.filter(e => !e.startsWith('Warning:'));
+  if (realErrors.length > 0) {
+    throw BadRequestError('Invalid JavaScript syntax', realErrors);
   }
   
   // Create the endpoint

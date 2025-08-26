@@ -14,6 +14,7 @@ import {
 } from '@/app/api/_lib/validation';
 import { EndpointRepository } from '@/lib/repositories';
 import { getSupabaseServer } from '@/lib/supabase';
+import { validationService } from '@/services/validation.service';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -70,6 +71,15 @@ export const PUT = withErrorHandler(async (req: NextRequest, context: RouteParam
     }
   }
   
+  // Validate JavaScript syntax if scriptCode is being updated
+  if (data.scriptCode) {
+    const syntaxErrors = await validationService.validateJavaScript(data.scriptCode);
+    const realErrors = syntaxErrors.filter(e => !e.startsWith('Warning:'));
+    if (realErrors.length > 0) {
+      throw BadRequestError('Invalid JavaScript syntax', realErrors);
+    }
+  }
+  
   // Update the endpoint (convert null description to undefined)
   const updateData = {
     ...data,
@@ -80,7 +90,7 @@ export const PUT = withErrorHandler(async (req: NextRequest, context: RouteParam
   return successResponse(updated);
 });
 
-// DELETE /api/endpoints/[id] - Delete an endpoint
+// DELETE /api/endpoints/[id] - Soft delete an endpoint
 export const DELETE = withErrorHandler(async (req: NextRequest, context: RouteParams) => {
   const { id } = await context.params;
   
@@ -94,8 +104,8 @@ export const DELETE = withErrorHandler(async (req: NextRequest, context: RoutePa
     throw new NotFoundError('Endpoint');
   }
   
-  // Delete the endpoint
-  await repository.delete(id);
+  // Soft delete the endpoint (set isActive to false)
+  await repository.update(id, { isActive: false });
   
   return noContentResponse();
 });
