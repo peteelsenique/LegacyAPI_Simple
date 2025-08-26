@@ -29,6 +29,10 @@ export class EndpointService {
     return apiClient.get<Endpoint>(`/endpoints/${id}`);
   }
   
+  async getById(id: string): Promise<Endpoint> {
+    return this.get(id);
+  }
+  
   async create(data: CreateEndpointDto): Promise<Endpoint> {
     return apiClient.post<Endpoint>('/endpoints', data);
   }
@@ -43,6 +47,10 @@ export class EndpointService {
   
   async bulkUpdate(ids: string[], updates: Partial<Endpoint>): Promise<void> {
     return apiClient.patch('/endpoints/bulk', { ids, updates });
+  }
+  
+  async testExecute(script: string, testData: any): Promise<any> {
+    return apiClient.post('/endpoints/test', { script, testData });
   }
 }
 
