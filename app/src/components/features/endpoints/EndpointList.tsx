@@ -45,24 +45,30 @@ const EndpointList: FC<EndpointListProps> = ({
   const [deleteEndpoint, setDeleteEndpoint] = useState<Endpoint | null>(null);
   
   const {
-    endpoints,
+    endpoints: storeEndpoints,
     selectedIds,
     isLoading,
     error,
-    pagination,
+    pagination: storePagination,
     fetchEndpoints,
     toggleSelection,
     selectAll,
     clearSelection,
   } = useEndpointStore();
 
+  // Use initial data directly if store is empty, otherwise use store data
+  const endpoints = storeEndpoints.length > 0 ? storeEndpoints : (initialData?.data || []);
+  const pagination = storePagination?.total > 0 ? storePagination : (initialData?.pagination || null);
+
   // Initialize store with server data
   useEffect(() => {
-    useEndpointStore.setState({
-      endpoints: initialData.data,
-      pagination: initialData.pagination,
-    });
-  }, [initialData]);
+    if (initialData && initialData.data && initialData.data.length > 0) {
+      useEndpointStore.setState({
+        endpoints: initialData.data,
+        pagination: initialData.pagination,
+      });
+    }
+  }, []);
 
   // Method badge colors
   const getMethodColor = (method: string) => {

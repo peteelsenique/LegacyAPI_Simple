@@ -15,7 +15,16 @@ export class LogsService {
       if (filters.page) params.set('page', String(filters.page));
       if (filters.limit) params.set('limit', String(filters.limit));
       if (filters.endpointId) params.set('endpointId', filters.endpointId);
-      if (filters.status?.length) params.set('status', filters.status.join(','));
+      
+      // Filter out invalid status values
+      if (filters.status?.length) {
+        const validStatuses = ['success', 'failed', 'timeout'];
+        const filteredStatuses = filters.status.filter(s => validStatuses.includes(s));
+        if (filteredStatuses.length > 0) {
+          params.set('status', filteredStatuses.join(','));
+        }
+      }
+      
       if (filters.startDate) params.set('startDate', filters.startDate.toISOString());
       if (filters.endDate) params.set('endDate', filters.endDate.toISOString());
       if (filters.search) params.set('search', filters.search);
@@ -29,7 +38,10 @@ export class LogsService {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Failed to fetch logs: ${response.statusText}`);
+        const errorMessage = typeof errorData.error === 'object' 
+          ? errorData.error.message || JSON.stringify(errorData.error)
+          : errorData.error || `Failed to fetch logs: ${response.statusText}`;
+        throw new Error(errorMessage);
       }
 
       const result = await response.json();

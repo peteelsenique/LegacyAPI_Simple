@@ -1,5 +1,7 @@
 class ApiClient {
-  private baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+  private baseUrl = typeof window === 'undefined' 
+    ? `http://localhost:3000/api`  // Server-side: use localhost
+    : '/api';  // Client-side: use relative path
   
   private async request<T>(
     path: string, 
@@ -22,7 +24,32 @@ class ApiClient {
       throw new Error(error.message || `Request failed: ${response.status}`);
     }
     
-    return response.json();
+    const result = await response.json();
+    
+    // Handle API response wrapper format { success: boolean, data: T }
+    // For endpoints list, the API returns an array directly as data
+    // For single endpoint, the API returns the object in data
+    if (result && typeof result === 'object' && 'success' in result) {
+      if (!result.success) {
+        throw new Error(result.error || 'Request failed');
+      }
+      // Check if this looks like a paginated response
+      if (path.includes('/endpoints') && !path.includes('/endpoints/') && Array.isArray(result.data)) {
+        // For endpoints list, transform array to paginated response
+        return {
+          data: result.data,
+          pagination: {
+            page: 1,
+            pageSize: result.data.length,
+            total: result.data.length,
+            totalPages: 1
+          }
+        } as T;
+      }
+      return result.data as T;
+    }
+    
+    return result as T;
   }
   
   async get<T>(path: string): Promise<T> {
