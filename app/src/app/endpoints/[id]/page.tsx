@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import EndpointForm from '@/components/features/endpoints/EndpointForm';
+import EndpointFormWithTemplates from '@/components/features/endpoints/EndpointFormWithTemplates';
 import { endpointService } from '@/services/endpoint.service';
 import { Breadcrumbs } from '@/components/layout/breadcrumbs';
 
@@ -34,7 +34,7 @@ export default async function EditEndpointPage({ params }: PageProps) {
         </p>
       </div>
       
-      <EndpointForm mode="edit" initialData={endpoint} />
+      <EndpointFormWithTemplates mode="edit" initialData={endpoint} />
     </div>
   );
 }

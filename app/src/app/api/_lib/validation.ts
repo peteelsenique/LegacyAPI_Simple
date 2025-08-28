@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // Endpoint validation schemas
 export const CreateEndpointSchema = z.object({
-  path: z.string().regex(/^\/api\/[a-z0-9\-\/]+$/),
+  path: z.string().regex(/^\/[a-z0-9\-\/]+$/),
   method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']),
   name: z.string().min(1).max(255),
   description: z.string().max(1000).optional(),
@@ -17,7 +17,7 @@ export const CreateEndpointSchema = z.object({
 });
 
 export const UpdateEndpointSchema = z.object({
-  path: z.string().regex(/^\/api\/[a-z0-9\-\/]+$/).optional(),
+  path: z.string().regex(/^\/[a-z0-9\-\/]+$/).optional(),
   method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']).optional(),
   name: z.string().min(1).max(255).optional(),
   description: z.string().max(1000).optional().nullable(),

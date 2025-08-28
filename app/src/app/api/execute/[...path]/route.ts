@@ -24,7 +24,7 @@ async function handleExecute(
   const { path } = await params;
   
   // Extract the full path from dynamic segments
-  const fullPath = `/api/${path.join('/')}`;
+  const fullPath = `/${path.join('/')}`;
   const method = req.method as 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
   // Create Supabase client

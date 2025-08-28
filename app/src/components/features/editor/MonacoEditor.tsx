@@ -1,9 +1,10 @@
 'use client';
 
-import { FC, useRef, useCallback } from 'react';
+import { FC, useRef, useCallback, useEffect, useState } from 'react';
 import Editor, { Monaco } from '@monaco-editor/react';
 import { editor } from 'monaco-editor';
 import { cn } from '@/lib/utils';
+import { useTheme } from 'next-themes';
 
 interface MonacoEditorProps {
   value: string;
@@ -24,6 +25,21 @@ const MonacoEditor: FC<MonacoEditorProps> = ({
 }) => {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+  const { theme, systemTheme, resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  
+  // Update editor theme when theme changes
+  useEffect(() => {
+    if (mounted && editorRef.current && monacoRef.current) {
+      const currentTheme = resolvedTheme || (theme === 'system' ? systemTheme : theme);
+      const monacoTheme = currentTheme === 'light' ? 'vs' : 'vs-dark';
+      monacoRef.current.editor.setTheme(monacoTheme);
+    }
+  }, [mounted, theme, systemTheme, resolvedTheme]);
 
   const handleEditorDidMount = useCallback((
     editor: editor.IStandaloneCodeEditor,
@@ -31,6 +47,11 @@ const MonacoEditor: FC<MonacoEditorProps> = ({
   ) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+    
+    // Set the correct theme immediately on mount
+    const currentTheme = resolvedTheme || (theme === 'system' ? systemTheme : theme) || 'dark';
+    const monacoTheme = currentTheme === 'light' ? 'vs' : 'vs-dark';
+    monaco.editor.setTheme(monacoTheme);
 
     // Configure JavaScript language defaults
     monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
@@ -120,14 +141,21 @@ const MonacoEditor: FC<MonacoEditorProps> = ({
       formatOnPaste: true,
       formatOnType: true,
     });
-  }, [onValidate]);
+  }, [onValidate, theme, systemTheme, resolvedTheme]);
 
   const handleChange = useCallback((value: string | undefined) => {
     onChange(value || '');
   }, [onChange]);
 
+  // Determine the Monaco theme based on the current theme
+  const getMonacoTheme = () => {
+    // Use resolvedTheme if available, it gives the actual applied theme
+    const currentTheme = resolvedTheme || (theme === 'system' ? systemTheme : theme) || 'dark';
+    return currentTheme === 'light' ? 'vs' : 'vs-dark';
+  };
+
   const editorOptions: editor.IStandaloneEditorConstructionOptions = {
-    theme: 'vs-dark',
+    theme: getMonacoTheme(),
     fontSize: 14,
     minimap: { enabled: true },
     wordWrap: 'on',
@@ -153,6 +181,17 @@ const MonacoEditor: FC<MonacoEditorProps> = ({
       horizontalScrollbarSize: 10,
     },
   };
+
+  // Don't render the editor until theme is resolved to prevent flashing
+  if (!mounted && typeof window !== 'undefined') {
+    return (
+      <div className={cn('border rounded-lg overflow-hidden', className)}>
+        <div className="flex items-center justify-center h-full bg-muted" style={{ height }}>
+          <div className="text-muted-foreground">Loading editor...</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('border rounded-lg overflow-hidden', className)}>

@@ -28,6 +28,8 @@ export interface Endpoint {
       windowMs: number;
     };
   };
+  templateId?: string;
+  templateParams?: Record<string, any>;
   testExamples?: TestExample[];
   lastExecutedAt?: Date | string;
   executionCount: number;
@@ -44,6 +46,8 @@ export interface CreateEndpointDto {
   timeoutSeconds?: number;
   isActive?: boolean;
   config?: Endpoint['config'];
+  templateId?: string;
+  templateParams?: Record<string, any>;
 }
 
 export interface UpdateEndpointDto extends Partial<CreateEndpointDto> {}

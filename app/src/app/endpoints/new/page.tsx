@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import EndpointForm from '@/components/features/endpoints/EndpointForm';
+import EndpointFormWithTemplates from '@/components/features/endpoints/EndpointFormWithTemplates';
 import { Breadcrumbs } from '@/components/layout/breadcrumbs';
 
 export const metadata: Metadata = {
@@ -15,11 +15,11 @@ export default function CreateEndpointPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Create New Endpoint</h1>
         <p className="text-muted-foreground mt-2">
-          Define a new API endpoint with a Playwright automation script
+          Define a new API endpoint with a Playwright automation script or use a pre-built template
         </p>
       </div>
       
-      <EndpointForm mode="create" />
+      <EndpointFormWithTemplates mode="create" />
     </div>
   );
 }
