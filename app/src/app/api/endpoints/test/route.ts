@@ -4,19 +4,27 @@ import { withErrorHandler, BadRequestError, InternalError } from '@/app/api/_lib
 import { PlaywrightExecutor } from '@/lib/playwright-executor';
 import type { TestEndpointRequest, TestResult } from '@legacyapi/shared';
 
-// Validate request schema
-const testEndpointSchema = z.object({
-  scriptCode: z.string().min(1, 'Script code is required'),
-  timeoutSeconds: z
-    .number()
-    .min(5, 'Timeout must be at least 5 seconds')
-    .max(300, 'Timeout cannot exceed 300 seconds'),
-  testData: z.object({
-    params: z.record(z.any()).optional(),
-    body: z.any().optional(),
-    headers: z.record(z.string()).optional(),
+// Validate request schema - support both old and new formats
+const testEndpointSchema = z.union([
+  // New format from TestPanel component
+  z.object({
+    scriptCode: z.string().min(1, 'Script code is required'),
+    timeoutSeconds: z
+      .number()
+      .min(5, 'Timeout must be at least 5 seconds')
+      .max(300, 'Timeout cannot exceed 300 seconds'),
+    testData: z.object({
+      params: z.record(z.any()).optional(),
+      body: z.any().optional(),
+      headers: z.record(z.string()).optional(),
+    }),
   }),
-});
+  // Old format from TestExecutionPanel component
+  z.object({
+    script: z.string().min(1, 'Script code is required'),
+    testData: z.any(),
+  }),
+]);
 
 // Initialize executor
 const executor = new PlaywrightExecutor();
@@ -98,13 +106,32 @@ export const POST = withErrorHandler(async (req: NextRequest): Promise<NextRespo
   try {
     // Parse and validate request body
     const body = await req.json();
+    
+    // Log the incoming request for debugging
+    console.log('Test endpoint received body:', JSON.stringify(body, null, 2));
+    
     const validationResult = testEndpointSchema.safeParse(body);
     
     if (!validationResult.success) {
+      console.error('Validation failed:', validationResult.error.issues);
       throw new BadRequestError('Invalid request data', validationResult.error.issues);
     }
 
-    const testRequest: TestEndpointRequest = validationResult.data;
+    // Normalize the request format
+    let testRequest: TestEndpointRequest;
+    const validData = validationResult.data;
+    
+    if ('script' in validData) {
+      // Old format from TestExecutionPanel
+      testRequest = {
+        scriptCode: validData.script,
+        timeoutSeconds: 30, // Default timeout for old format
+        testData: validData.testData || { params: {}, body: {}, headers: {} },
+      };
+    } else {
+      // New format from TestPanel
+      testRequest = validData as TestEndpointRequest;
+    }
 
     // Validate JavaScript syntax before execution
     const syntaxCheck = validateJavaScriptSyntax(testRequest.scriptCode);

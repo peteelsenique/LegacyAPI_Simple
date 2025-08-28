@@ -412,6 +412,8 @@ const EndpointForm: FC<EndpointFormProps> = ({ mode, initialData }) => {
           scriptCode={form.watch('scriptCode')}
           timeoutSeconds={form.watch('timeoutSeconds')}
           endpointId={initialData?.id}
+          endpointPath={form.watch('path')}
+          method={form.watch('method')}
           testExamples={testExamples}
           onSaveExample={handleSaveTestExample}
           onTestExecute={handleTestExecute}

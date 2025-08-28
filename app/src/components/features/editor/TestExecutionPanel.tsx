@@ -71,12 +71,24 @@ const TestExecutionPanel: FC<TestExecutionPanelProps> = ({
 
       const startTime = Date.now();
       
-      // Execute test
-      const result = await endpointService.testExecute(scriptCode, {
-        ...parsedTestData,
-        method,
-        path: endpointPath,
+      // Call the actual endpoint directly instead of the test endpoint
+      // Convert the endpoint path to the execute path
+      const executePath = endpointPath.replace('/api/', '/api/execute/');
+      
+      // Execute test by calling the actual endpoint
+      const response = await fetch(executePath, {
+        method: method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...parsedTestData.headers,
+        },
+        body: method !== 'GET' ? JSON.stringify({
+          ...parsedTestData.params,
+          ...parsedTestData.body,
+        }) : undefined,
       });
+      
+      const result = await response.json();
       
       const duration = Date.now() - startTime;
 

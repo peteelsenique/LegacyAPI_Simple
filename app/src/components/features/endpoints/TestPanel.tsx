@@ -31,6 +31,8 @@ interface TestPanelProps {
   scriptCode: string;
   timeoutSeconds: number;
   endpointId?: string;
+  endpointPath?: string;
+  method?: string;
   testExamples?: TestExample[];
   onSaveExample?: (example: TestExample) => Promise<void>;
   onTestExecute?: (request: TestEndpointRequest) => Promise<TestResult>;
@@ -41,6 +43,8 @@ const TestPanel: FC<TestPanelProps> = ({
   scriptCode,
   timeoutSeconds,
   endpointId,
+  endpointPath,
+  method = 'POST',
   testExamples = [],
   onSaveExample,
   onTestExecute,
@@ -103,17 +107,65 @@ const TestPanel: FC<TestPanelProps> = ({
     setResult(null);
 
     try {
-      const request: TestEndpointRequest = {
-        scriptCode,
-        timeoutSeconds,
-        testData: {
-          params: parseJSON(testData.params, {}),
-          body: parseJSON(testData.body, {}),
-          headers: parseJSON(testData.headers, {}),
-        },
-      };
-
-      if (onTestExecute) {
+      // If we have an endpoint path, call the actual endpoint directly
+      if (endpointPath) {
+        // Convert the endpoint path to the execute path
+        const executePath = endpointPath.replace('/api/', '/api/execute/');
+        
+        // Prepare request data
+        const parsedParams = parseJSON(testData.params, {});
+        const parsedBody = parseJSON(testData.body, {});
+        const parsedHeaders = parseJSON(testData.headers, {});
+        
+        // Execute test by calling the actual endpoint
+        // Add ?format=json to force JSON response for testing
+        const urlWithParams = new URL(executePath, window.location.origin);
+        urlWithParams.searchParams.set('format', 'json');
+        Object.entries(parsedParams).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            urlWithParams.searchParams.set(key, String(value));
+          }
+        });
+        
+        const response = await fetch(urlWithParams.toString(), {
+          method: method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...parsedHeaders,
+          },
+          body: method !== 'GET' ? JSON.stringify(parsedBody) : undefined,
+        });
+        
+        const data = await response.json();
+        const testResult: TestResult = {
+          status: data.success ? 'success' : 'failed',
+          responseData: data.success ? data.data : undefined,
+          errorMessage: !data.success ? (data.error?.message || 'Request failed') : undefined,
+          durationMs: data.executionTime || 0,
+          consoleLogs: data.logs || [],
+          httpStatus: response.status,
+          headers: Object.fromEntries(response.headers.entries()),
+        };
+        
+        setResult(testResult);
+        
+        if (testResult.status === 'success') {
+          toast.success(`Test executed successfully in ${testResult.durationMs}ms`);
+        } else {
+          toast.error('Test failed - check the error tab for details');
+        }
+      } else if (onTestExecute) {
+        // Fall back to using the test endpoint if no path is provided
+        const request: TestEndpointRequest = {
+          scriptCode,
+          timeoutSeconds,
+          testData: {
+            params: parseJSON(testData.params, {}),
+            body: parseJSON(testData.body, {}),
+            headers: parseJSON(testData.headers, {}),
+          },
+        };
+        
         const testResult = await onTestExecute(request);
         setResult(testResult);
         

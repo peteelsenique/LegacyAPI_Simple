@@ -77,7 +77,11 @@ async function handleExecute(
   const result = await playwrightExecutor.execute(endpoint, executionRequest);
 
   // Handle file downloads
-  if (result.file) {
+  // Check if the client requested JSON format (for testing purposes)
+  const url = new URL(req.url);
+  const formatParam = url.searchParams.get('format');
+  
+  if (result.file && formatParam !== 'json') {
     const fileSize = result.file.buffer.length;
     
     // Stream large files (over 10MB)
