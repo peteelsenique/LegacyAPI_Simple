@@ -409,10 +409,17 @@ export class PlaywrightExecutor {
         }
       } else {
         // Execute in worker for better isolation
+        // Create a serializable context without browser/page objects or functions
+        const serializableContext = {
+          request: executionContext.request,
+          params: executionContext.request.params,
+          config: executionContext.config
+        };
+        
         try {
           result = await this.executeInWorker(
             endpoint.scriptCode,
-            executionContext,
+            serializableContext,
             endpoint.timeoutSeconds * 1000,
             consoleLogs
           );
@@ -592,8 +599,8 @@ export class PlaywrightExecutor {
     consoleLogs: string[]
   ): Promise<any> {
     return new Promise((resolve, reject) => {
-      // Create worker with script
-      const workerPath = path.join(__dirname, 'script-worker.js');
+      // Create worker with script - use absolute path from project root
+      const workerPath = path.join(process.cwd(), 'src', 'lib', 'script-worker.js');
       const worker = new Worker(workerPath);
 
       // Set timeout

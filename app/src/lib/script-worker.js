@@ -2,7 +2,7 @@ const { parentPort } = require('worker_threads');
 const vm = require('vm');
 
 // Listen for script execution requests
-parentPort.on('message', ({ scriptCode, context, timeoutMs }) => {
+parentPort.on('message', async ({ scriptCode, context, timeoutMs }) => {
   try {
     // Create a new VM context with limited globals
     const sandbox = {
@@ -48,11 +48,11 @@ parentPort.on('message', ({ scriptCode, context, timeoutMs }) => {
 
     // Prepare the script
     const wrappedScript = `
-      (function() {
+      (async function() {
         ${scriptCode};
         
         if (typeof handleRequest === 'function') {
-          return handleRequest(context);
+          return await handleRequest(context);
         } else {
           throw new Error('handleRequest function not defined in script');
         }
@@ -61,10 +61,13 @@ parentPort.on('message', ({ scriptCode, context, timeoutMs }) => {
 
     // Execute the script with timeout
     const script = new vm.Script(wrappedScript);
-    const result = script.runInContext(vmContext, { 
+    const resultPromise = script.runInContext(vmContext, { 
       timeout: timeoutMs,
       displayErrors: true
     });
+
+    // Wait for the async result
+    const result = await resultPromise;
 
     // Send result back to parent
     parentPort.postMessage({ 

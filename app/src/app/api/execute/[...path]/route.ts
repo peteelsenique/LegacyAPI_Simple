@@ -18,10 +18,13 @@ if (typeof window === 'undefined') {
 
 async function handleExecute(
   req: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
+  // Await params as required in Next.js 15
+  const { path } = await params;
+  
   // Extract the full path from dynamic segments
-  const fullPath = `/api/${params.path.join('/')}`;
+  const fullPath = `/api/${path.join('/')}`;
   const method = req.method as 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
   // Create Supabase client
@@ -40,7 +43,7 @@ async function handleExecute(
   }
 
   // Extract all parameters using the new utility
-  const extractedParams = await extractParams(req, params.path);
+  const extractedParams = await extractParams(req, path);
   
   // Validate parameter sizes to prevent DoS
   try {
