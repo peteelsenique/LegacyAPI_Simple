@@ -462,6 +462,53 @@ export class PlaywrightExecutor {
         };
       }
 
+      // Check if downloads were triggered during script execution
+      if (downloads.length > 0 && (result?.downloadCompleted || result?.downloadTriggered)) {
+        const lastDownload = downloads[downloads.length - 1];
+        const downloadPath = await lastDownload.path();
+        
+        if (downloadPath) {
+          try {
+            // Read the downloaded file
+            const fileBuffer = await fs.readFile(downloadPath);
+            const filename = lastDownload.suggestedFilename();
+            
+            // Use the file-download utility to detect MIME type
+            const { detectMimeType } = await import('./utils/file-download');
+            const mimeType = detectMimeType(filename, fileBuffer);
+            
+            // Return file based on format parameter
+            if (request.params?.query?.format === 'json') {
+              return {
+                success: true,
+                data: {
+                  filename: filename,
+                  mimeType: mimeType,
+                  size: fileBuffer.length,
+                  content: fileBuffer.toString('base64'),
+                  encoding: 'base64'
+                },
+                executionTime: duration
+              };
+            }
+            
+            // Return file for direct download
+            return {
+              success: true,
+              file: {
+                buffer: fileBuffer,
+                filename: filename,
+                mimeType: mimeType
+              },
+              executionTime: duration
+            };
+          } catch (fileError: any) {
+            console.error('Failed to read downloaded file:', fileError);
+            // Fall back to returning the result without file
+          }
+        }
+      }
+
       return {
         success: true,
         data: result,
