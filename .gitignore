@@ -404,4 +404,4 @@ local.settings.json
 !.gitkeep
 !.gitignore
 !.env.example
-!.nvmrc
+!.nvmrc.mcp.json
